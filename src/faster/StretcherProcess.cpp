@@ -1138,7 +1138,7 @@ R2Stretcher::writeOutput(RingBuffer<float> &to,
 
     size_t startSkip = 0;
     if (!m_realtime) {
-        startSkip = lrintf((m_sWindowSize/2) / m_pitchScale);
+        startSkip = lrintf((m_sWindowSize/2) * m_timeRatio);
     }
 
     if (outCount > startSkip) {

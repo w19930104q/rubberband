@@ -768,9 +768,9 @@ R3Stretcher::process(const float *const *input, size_t samples, bool final)
                 }
             }
 
-            // NB by the time we skip this later we may have resampled
-            // as well as stretched
-            m_startSkip = int(round(pad / m_pitchScale));
+            // The pad input samples get stretched and resampled through the
+            // full pipeline, producing pad * timeRatio extra output samples
+            m_startSkip = int(round(pad * m_timeRatio));
             m_log.log(1, "start skip is", m_startSkip);
         }
     }
