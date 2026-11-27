@@ -158,6 +158,10 @@ R2Stretcher::consumeChannel(size_t c,
     ChannelData &cd = *m_channelData[c];
     RingBuffer<float> &inbuf = *cd.inbuf;
 
+    if (cd.outputComplete) {
+        return samples;
+    }
+
     size_t toWrite = samples;
     size_t writable = inbuf.getWriteSpace();
 
@@ -1237,11 +1241,15 @@ R2Stretcher::available() const
     bool haveResamplers = false;
 
     for (size_t i = 0; i < m_channels; ++i) {
+        if (m_channelData[i]->outputComplete) {
+            m_log.log(3, "available: channel is output complete", i);
+            continue;
+        }
         size_t availIn = m_channelData[i]->inbuf->getReadSpace();
         size_t availOut = m_channelData[i]->outbuf->getReadSpace();
         m_log.log(3, "available in and out", availIn, availOut);
-        if (i == 0 || availOut < min) min = availOut;
-        if (!m_channelData[i]->outputComplete) consumed = false;
+        if (min == 0 || availOut < min) min = availOut;
+        consumed = false;
         if (m_channelData[i]->resampler) haveResamplers = true;
     }
 
@@ -1271,15 +1279,24 @@ R2Stretcher::retrieve(float *const *output, size_t samples) const
 
     m_log.log(3, "R2Stretcher::retrieve", samples);
     
-    size_t got = samples;
+    size_t minAvail = samples;
+    for (size_t c = 0; c < m_channels; ++c) {
+        if (!m_channelData[c]->outputComplete) {
+            size_t availOut = m_channelData[c]->outbuf->getReadSpace();
+            if (availOut < minAvail) minAvail = availOut;
+        }
+    }
+
+    size_t got = minAvail;
 
     for (size_t c = 0; c < m_channels; ++c) {
-        size_t gotHere = m_channelData[c]->outbuf->read(output[c], got);
-        if (gotHere < got) {
-            if (c > 0) {
-                m_log.log(0, "R2Stretcher::retrieve: WARNING: channel imbalance detected");
+        if (m_channelData[c]->outputComplete) {
+            v_zero(output[c], got);
+        } else {
+            size_t gotHere = m_channelData[c]->outbuf->read(output[c], got);
+            if (gotHere < got) {
+                got = gotHere;
             }
-            got = gotHere;
         }
     }
 

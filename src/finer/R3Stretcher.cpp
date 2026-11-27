@@ -877,7 +877,15 @@ R3Stretcher::process(const float *const *input, size_t samples, bool final)
 int
 R3Stretcher::available() const
 {
-    int av = int(m_channelData[0]->outbuf->getReadSpace());
+    int av = 0;
+    bool first = true;
+    for (int c = 0; c < m_parameters.channels; ++c) {
+        int chAv = int(m_channelData[c]->outbuf->getReadSpace());
+        if (first || chAv < av) {
+            av = chAv;
+            first = false;
+        }
+    }
     if (av == 0 && m_mode == ProcessMode::Finished) {
         return -1;
     } else {
@@ -890,19 +898,21 @@ R3Stretcher::retrieve(float *const *output, size_t samples) const
 {
     Profiler profiler("R3Stretcher::retrieve");
     
-    int got = samples;
-    
     m_log.log(2, "retrieve: requested, outbuf has", samples, m_channelData[0]->outbuf->getReadSpace());
     
+    int maxGot = 0;
+    std::vector<int> gotPerChannel(m_parameters.channels);
     for (int c = 0; c < m_parameters.channels; ++c) {
-        int gotHere = m_channelData[c]->outbuf->read(output[c], got);
-        if (gotHere < got) {
-            if (c > 0) {
-                m_log.log(0, "R3Stretcher::retrieve: WARNING: channel imbalance detected");
-            }
-            got = std::min(got, std::max(gotHere, 0));
+        int gotHere = m_channelData[c]->outbuf->read(output[c], samples);
+        gotPerChannel[c] = gotHere;
+        if (gotHere > maxGot) maxGot = gotHere;
+    }
+    for (int c = 0; c < m_parameters.channels; ++c) {
+        if (gotPerChannel[c] < maxGot) {
+            v_zero(output[c] + gotPerChannel[c], maxGot - gotPerChannel[c]);
         }
     }
+    int got = maxGot;
 
     if (useMidSide()) {
         for (int i = 0; i < got; ++i) {
