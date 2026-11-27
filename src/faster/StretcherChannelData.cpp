@@ -259,7 +259,20 @@ R2Stretcher::ChannelData::reset()
 
     if (resampler) resampler->reset();
 
+    size_t realSize = (inbuf->getSize()) / 2 + 1;
+
+    v_zero(mag, realSize);
+    v_zero(phase, realSize);
+    v_zero(prevPhase, realSize);
+    v_zero(prevError, realSize);
+    v_zero(unwrappedPhase, realSize);
+    v_zero(envelope, realSize);
+
     size_t size = inbuf->getSize();
+
+    v_zero(fltbuf, size);
+    v_zero(ms, size);
+    v_zero(interpolator, size);
 
     for (size_t i = 0; i < size; ++i) {
         accumulator[i] = 0.f;

@@ -153,6 +153,11 @@ protected:
             v_zero(prevMag.data(), prevMag.size());
             v_zero(pendingKick.data(), pendingKick.size());
             v_zero(accumulator.data(), accumulator.size());
+            v_zero(phase.data(), phase.size());
+            v_zero(advancedPhase.data(), advancedPhase.size());
+            v_zero(mag.data(), mag.size());
+            v_zero(real.data(), real.size());
+            v_zero(imag.data(), imag.size());
             accumulatorFill = 0;
         }
 
