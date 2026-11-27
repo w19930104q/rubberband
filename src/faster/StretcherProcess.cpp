@@ -368,6 +368,17 @@ R2Stretcher::processOneChunk()
         m_channelData[c]->chunkCount++;
     }
 
+
+    // If we are in a parameter transition, count down the chunks
+    // needed to drain the pipeline of audio synthesised with old
+    // parameters.
+    if (m_transitionChunks > 0) {
+        --m_transitionChunks;
+        if (m_transitionChunks == 0) {
+            m_committedPitchScale = m_pitchScale;
+            m_log.log(1, "processOneChunk: transition complete, committed pitch scale", m_committedPitchScale);
+        }
+    }
     m_log.log(3, "R2Stretcher::processOneChunk returning", last);
     return last;
 }
@@ -487,8 +498,8 @@ R2Stretcher::processChunkForChannel(size_t c,
         
     int required = shiftIncrement;
 
-    if (m_pitchScale != 1.0) {
-        required = int(required / m_pitchScale) + 1;
+    if (((m_transitionChunks > 0) ? m_committedPitchScale : m_pitchScale) != 1.0) {
+        required = int(required / ((m_transitionChunks > 0) ? m_committedPitchScale : m_pitchScale)) + 1;
     }
 
     int ws = cd.outbuf->getWriteSpace();
@@ -595,7 +606,8 @@ R2Stretcher::calculateIncrements(size_t &phaseIncrementRtn,
         }
     }
 
-    double effectivePitchRatio = 1.0 / m_pitchScale;
+    double scaleForRatio = (m_transitionChunks > 0) ? m_committedPitchScale : m_pitchScale;
+    double effectivePitchRatio = 1.0 / scaleForRatio;
     if (cd.resampler) {
         effectivePitchRatio = cd.resampler->getEffectiveRatio(effectivePitchRatio);
     }
@@ -1035,6 +1047,8 @@ R2Stretcher::writeChunk(size_t channel, size_t shiftIncrement, bool last)
 {
     Profiler profiler("R2Stretcher::writeChunk");
 
+    double writePitchScale = (m_transitionChunks > 0) ? m_committedPitchScale : m_pitchScale;
+
     ChannelData &cd = *m_channelData[channel];
     
     float *const R__ accumulator = cd.accumulator;
@@ -1061,13 +1075,13 @@ R2Stretcher::writeChunk(size_t channel, size_t shiftIncrement, bool last)
     bool resampledAlready = resampleBeforeStretching();
 
     if (!resampledAlready &&
-        (m_pitchScale != 1.0 ||
+        (writePitchScale != 1.0 ||
          (m_options & RubberBandStretcher::OptionPitchHighConsistency)) &&
         cd.resampler) {
 
         Profiler profiler2("R2Stretcher::resample");
 
-        size_t reqSize = int(ceil(si / m_pitchScale));
+        size_t reqSize = int(ceil(si / writePitchScale));
         if (reqSize > cd.resamplebufSize) {
             // This shouldn't normally happen -- the buffer is
             // supposed to be initialised with enough space in the
@@ -1088,7 +1102,7 @@ R2Stretcher::writeChunk(size_t channel, size_t shiftIncrement, bool last)
                                                   cd.resamplebufSize,
                                                   &cd.accumulator,
                                                   si,
-                                                  1.0 / m_pitchScale,
+                                                  1.0 / writePitchScale,
                                                   last);
         
 #if defined(STRETCHER_IMPL_RESAMPLER_MUTEX_REQUIRED)

@@ -65,6 +65,8 @@ R2Stretcher::R2Stretcher(size_t sampleRate,
     m_channels(channels),
     m_timeRatio(initialTimeRatio),
     m_pitchScale(initialPitchScale),
+    m_committedPitchScale(initialPitchScale),
+    m_transitionChunks(0),
     m_fftSize(m_defaultFftSize),
     m_aWindowSize(m_defaultFftSize),
     m_sWindowSize(m_defaultFftSize),
@@ -227,6 +229,8 @@ R2Stretcher::reset()
     m_maxProcessSize = 0;
     m_inputDuration = 0;
     m_silentHistory = 0;
+    m_committedPitchScale = m_pitchScale;
+    m_transitionChunks = 0;
 
 #ifndef NO_THREADING
     if (m_threaded) m_threadSetMutex.unlock();
@@ -262,6 +266,26 @@ R2Stretcher::setPitchScale(double fs)
     }
 
     if (fs == m_pitchScale) return;
+
+    // In real-time mode, audio already in the pipeline (input buffer,
+    // accumulator, output buffer) was synthesised with the old pitch
+    // scale.  We must drain the pipeline before the new scale takes
+    // effect, so record the old scale for the transition and count
+    // how many chunks are needed to flush the accumulator.
+    if (m_realtime && (m_mode == Processing)) {
+        m_committedPitchScale = m_pitchScale;
+        // The accumulator holds up to sWindowSize samples; each
+        // writeChunk advances by shiftIncrement; typical values are
+        // 2048 and 256, so ~8 chunks.
+        size_t shiftIncrement = m_increment;
+        double r = m_timeRatio * m_committedPitchScale;
+        if (r < 1.0) {
+            shiftIncrement = size_t(floor(double(m_increment) * r));
+        }
+        if (shiftIncrement < 1) shiftIncrement = 1;
+        m_transitionChunks = int((m_sWindowSize + shiftIncrement - 1) /
+                                 shiftIncrement) + 1;
+    }
     
     bool was1 = (m_pitchScale == 1.f);
     bool rbs = resampleBeforeStretching();
@@ -380,6 +404,10 @@ R2Stretcher::getEffectiveRatio() const
 void
 R2Stretcher::calculateSizes()
 {
+    size_t prevIncrement = m_increment;
+    size_t prevFftSize = m_fftSize;
+    size_t prevAWindowSize = m_aWindowSize;
+    size_t prevSWindowSize = m_sWindowSize;
     size_t inputIncrement = m_defaultIncrement;
     size_t windowSize = m_baseFftSize;
     size_t outputIncrement;
@@ -514,6 +542,19 @@ R2Stretcher::calculateSizes()
     }
 
     m_increment = inputIncrement;
+
+    // In real-time mode, once processing has started we must not
+    // change the input increment or window sizes, because the
+    // pipeline (ring buffers, accumulator, resampler) was sized
+    // for the original values and changing them mid-stream would
+    // disrupt the time mapping. Only the output-side parameters
+    // (stretch increment, resampling ratio) adapt to new settings.
+    if (m_realtime && m_mode != JustCreated) {
+        m_increment = prevIncrement;
+        m_fftSize = prevFftSize;
+        m_aWindowSize = prevAWindowSize;
+        m_sWindowSize = prevSWindowSize;
+    }
 
     // When squashing, the greatest theoretically possible output
     // increment is the input increment.  When stretching adaptively

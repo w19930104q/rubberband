@@ -158,6 +158,12 @@ protected:
     double m_timeRatio;
     double m_pitchScale;
 
+    // Snapshot of parameters active for the audio currently being
+    // written out, so that the resampler uses the same ratio the
+    // synthesis was planned for
+    double m_committedPitchScale;
+    int m_transitionChunks;
+
     // n.b. either m_fftSize is an integer multiple of m_windowSize,
     // or vice versa
     size_t m_fftSize;
